@@ -1,0 +1,182 @@
+#include <iostream>
+#include <thread>
+#include <vector>
+#include <set>
+#include <mutex>
+#include <string>
+#include <cstring>
+#include <unistd.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <signal.h>
+#include "fs_ops.h"
+
+#define DEFAULT_PORT 8080
+#define DEFAULT_CHUNK 4096
+
+volatile sig_atomic_t g_stop = 0;
+std::mutex g_sock_mutex;
+std::set<int> g_active_sockets;
+
+void signal_handler(int sig) {
+    g_stop = 1;
+    std::lock_guard<std::mutex> lock(g_sock_mutex);
+    for (int s : g_active_sockets) {
+        shutdown(s, SHUT_RDWR);
+        close(s);
+    }
+}
+
+void register_socket(int sock) {
+    std::lock_guard<std::mutex> lock(g_sock_mutex);
+    g_active_sockets.insert(sock);
+}
+
+void unregister_socket(int sock) {
+    std::lock_guard<std::mutex> lock(g_sock_mutex);
+    g_active_sockets.erase(sock);
+}
+
+void handle_client(int client_sock) {
+    register_socket(client_sock);
+    char buffer[1024];
+    ssize_t n = read(client_sock, buffer, sizeof(buffer) - 1);
+    if (n <= 0) {
+        unregister_socket(client_sock);
+        close(client_sock);
+        return;
+    }
+    buffer[n] = '\0';
+
+    char command[10], filepath[512];
+    long long file_size = 0, chunk_size = DEFAULT_CHUNK;
+
+    int parsed = sscanf(buffer, "%9s %511s %lld %lld", command, filepath, &file_size, &chunk_size);
+    if (parsed < 2) {
+        const char* err = "ERROR Invalid request\n";
+        write(client_sock, err, strlen(err));
+        unregister_socket(client_sock);
+        close(client_sock);
+        return;
+    }
+
+    if (strcmp(command, "GET") == 0) {
+        long long size = fs_get_file_size(filepath);
+        if (size < 0) {
+            const char* err = "ERROR File not found\n";
+            write(client_sock, err, strlen(err));
+        } else {
+            char resp[64];
+            snprintf(resp, sizeof(resp), "SIZE %lld\n", size);
+            write(client_sock, resp, strlen(resp));
+
+            std::vector<char> chunk_buf(chunk_size);
+            long long sent = 0;
+            while (sent < size && !g_stop) {
+                ssize_t bytes = fs_read_chunk(filepath, chunk_buf.data(), chunk_size, sent);
+                if (bytes <= 0) break;
+                if (write(client_sock, chunk_buf.data(), bytes) != bytes) break;
+                sent += bytes;
+            }
+        }
+    } else if (strcmp(command, "PUT") == 0 && parsed >= 3) {
+        const char* ready = "READY\n";
+        write(client_sock, ready, strlen(ready));
+
+        std::string tmp_path = std::string(filepath) + ".tmp";
+        std::vector<char> chunk_buf(chunk_size);
+        long long received = 0;
+        bool success = true;
+
+        while (received < file_size && !g_stop) {
+            size_t to_read = (file_size - received < chunk_size) ? (file_size - received) : chunk_size;
+            ssize_t bytes = read(client_sock, chunk_buf.data(), to_read);
+            if (bytes <= 0) { success = false; break; }
+            
+            if (fs_write_chunk(tmp_path.c_str(), chunk_buf.data(), bytes, received) != bytes) {
+                success = false; break;
+            }
+            received += bytes;
+        }
+
+        if (success && received == file_size) {
+            fs_finalize_file(tmp_path.c_str(), filepath);
+            const char* done = "DONE\n";
+            write(client_sock, done, strlen(done));
+        } else {
+            fs_remove_file(tmp_path.c_str());
+            const char* err = "ERROR Transfer failed\n";
+            write(client_sock, err, strlen(err));
+        }
+    } else {
+        const char* err = "ERROR Unknown command\n";
+        write(client_sock, err, strlen(err));
+    }
+
+    unregister_socket(client_sock);
+    close(client_sock);
+}
+
+int main(int argc, char* argv[]) {
+    int port = DEFAULT_PORT;
+
+    // Ручной парсинг для поддержки ключей из задания
+    for (int i = 1; i < argc; ++i) {
+        std::string arg = argv[i];
+        if (arg == "-p" && i + 1 < argc) {
+            port = std::stoi(argv[++i]);
+        } else if (arg == "-src" && i + 1 < argc) {
+            ++i; // Игнорируем, но принимаем для совместимости с Примером 1
+        } else if (arg == "-dst" && i + 1 < argc) {
+            ++i; // Игнорируем
+        }
+    }
+
+    struct sigaction sa;
+    sa.sa_handler = signal_handler;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = 0;
+    sigaction(SIGINT, &sa, nullptr);
+
+    int server_sock = socket(AF_INET, SOCK_STREAM, 0);
+    int optval = 1;
+    setsockopt(server_sock, SOL_SOCKET, SO_REUSEADDR, &optval, sizeof(optval));
+
+    struct sockaddr_in server_addr;
+    server_addr.sin_family = AF_INET;
+    server_addr.sin_addr.s_addr = INADDR_ANY;
+    server_addr.sin_port = htons(port);
+
+    if (bind(server_sock, (struct sockaddr*)&server_addr, sizeof(server_addr)) < 0) {
+        perror("Bind failed");
+        return 1;
+    }
+
+    if (listen(server_sock, 10) < 0) {
+        perror("Listen failed");
+        return 1;
+    }
+
+    std::cout << "Server listening on port " << port << "\n";
+
+    std::vector<std::thread> threads;
+
+    while (!g_stop) {
+        struct sockaddr_in client_addr;
+        socklen_t client_len = sizeof(client_addr);
+        
+        int client_sock = accept(server_sock, (struct sockaddr*)&client_addr, &client_len);
+        if (client_sock < 0) {
+            if (g_stop) break;
+            continue;
+        }
+        
+        threads.emplace_back(handle_client, client_sock);
+        threads.back().detach();
+    }
+
+    close(server_sock);
+    std::cout << "\nServer stopped.\n";
+    return 0;
+}

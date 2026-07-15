@@ -1,0 +1,35 @@
+#include "fs_ops.h"
+#include <sys/stat.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <stdio.h>
+
+long long fs_get_file_size(const char* path) {
+    struct stat st;
+    if (stat(path, &st) == 0) return st.st_size;
+    return -1;
+}
+
+ssize_t fs_read_chunk(const char* path, void* buffer, size_t size, off_t offset) {
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) return -1;
+    ssize_t bytes = pread(fd, buffer, size, offset);
+    close(fd);
+    return bytes;
+}
+
+ssize_t fs_write_chunk(const char* path, const void* buffer, size_t size, off_t offset) {
+    int fd = open(path, O_WRONLY | O_CREAT, 0644);
+    if (fd < 0) return -1;
+    ssize_t bytes = pwrite(fd, buffer, size, offset);
+    close(fd);
+    return bytes;
+}
+
+int fs_finalize_file(const char* tmp_path, const char* final_path) {
+    return rename(tmp_path, final_path);
+}
+
+int fs_remove_file(const char* path) {
+    return remove(path);
+}
