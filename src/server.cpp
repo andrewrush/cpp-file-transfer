@@ -11,6 +11,7 @@
 #include <arpa/inet.h>
 #include <signal.h>
 #include "fs_ops.h"
+#include "protocol.h"
 
 #define DEFAULT_PORT 8080
 #define DEFAULT_CHUNK 4096
@@ -40,26 +41,62 @@ void unregister_socket(int sock) {
 
 void handle_client(int client_sock) {
     register_socket(client_sock);
-    char buffer[1024];
-    ssize_t n = read(client_sock, buffer, sizeof(buffer) - 1);
-    if (n <= 0) {
-        unregister_socket(client_sock);
-        close(client_sock);
-        return;
-    }
-    buffer[n] = '\0';
+    // char buffer[1024];
+    // ssize_t n = read(client_sock, buffer, sizeof(buffer) - 1);
+    // if (n <= 0) {
+        // unregister_socket(client_sock);
+        // close(client_sock);
+        // return;
+    // }
+    // buffer[n] = '\0';
 
-    char command[10], filepath[512];
-    long long file_size = 0, chunk_size = DEFAULT_CHUNK;
+    // char command[10], filepath[512];
+    // long long file_size = 0, chunk_size = DEFAULT_CHUNK;
 
-    int parsed = sscanf(buffer, "%9s %511s %lld %lld", command, filepath, &file_size, &chunk_size);
-    if (parsed < 2) {
-        const char* err = "ERROR Invalid request\n";
-        write(client_sock, err, strlen(err));
-        unregister_socket(client_sock);
-        close(client_sock);
-        return;
-    }
+    // int parsed = sscanf(buffer, "%9s %511s %lld %lld", command, filepath, &file_size, &chunk_size);
+    // if (parsed < 2) {
+        // const char* err = "ERROR Invalid request\n";
+        // write(client_sock, err, strlen(err));
+        // unregister_socket(client_sock);
+        // close(client_sock);
+        // return;
+    // }
+	
+	FileTransferHeader header;
+	// читаем ровно размер нашей структуры, ни байтом больше
+	ssize_t n = read(clint_sock, &header, sizeof(FileTransferHeader));
+	
+	if (n != sizeof(FileTransferHeader)) {
+		
+		const char* err = "ERROR Invalid header size\n";
+		write(client_sock, err, strlen(err));
+		unregister_socket(client_sock);
+		close(client_sock);
+		return;
+	}
+	
+	// Конвертация из сетевого порядка байтов (Big Endian) в порядок хоста
+	uint32_t cmd = to_host_order(header.command);
+	uint32_t f_size = to_host_order(header.file_size);
+	uint32_t c_size = to_host_order(header.chunk_size);
+	
+	// Наша защита от DDoS, теперь применяемая к бинарным данным
+	if (f_size == 0 || c_size == 0 || c_size > (1024*1024)) {
+		const char* err_msg = "ERROR Invalid size parameters\n";
+		write(client_sock, err_msg, strlen(err_msg));
+		unregister_socket(client_sock);
+		close(client_sock));
+		return;
+	}
+	
+	// Чтение пути к файлу (оставляем как строку с нулевым терминатором для простоты)
+	char filepath[512] = {0};
+	n = read(client_sock, filepath, sizeof(filepath) - 1);
+	if (n <= 0) {
+		unregister_socket(client_sock);
+		close(client_sock);
+		return;
+	}
 	
 	if (file_size < 0 || chunk_size <= 0 || chunk_size > (1024*1024)) {
 		const char* err_msg = "ERROR Invalid size parameters\n";
