@@ -13,7 +13,7 @@
 
 // Выравнивание структуры в 1 байт, чтобы избежать дыр в памяти (padding)
 #pragma pack(push, 1)
-struct FileTranfserHeader {
+struct FileTransferHeader {
 	uint32_t command;		// Например, 1 = send, 2 = ACK
 	uint32_t file_size;		// размер текущего файла в байтах
 	uint32_t chunk_size; 	// размер текущего чанка
