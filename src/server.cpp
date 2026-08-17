@@ -60,6 +60,14 @@ void handle_client(int client_sock) {
         close(client_sock);
         return;
     }
+	
+	if (file_size < 0 || chunk_size <= 0 || chunk_size > (1024*1024)) {
+		const char* err_msg = "ERROR Invalid size parameters\n";
+		write(client_sock, err_msg, strlen(err_msg));
+		unregister_socket(client_sock);
+		close(client_sock);
+		return;
+	}
 
     if (strcmp(command, "GET") == 0) {
         long long size = fs_get_file_size(filepath);
