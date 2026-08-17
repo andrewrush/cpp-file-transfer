@@ -1,22 +1,23 @@
-CXX = clang++
-CC = clang
-CXXFLAGS = -std=c++14 -Wall -O2 -Iinclude
-CFLAGS = -Wall -O2 -fPIC -Iinclude
-LDFLAGS = -pthread -ldl -lm
+CXX = g++
+CXXFLAGS = -Wall -O2 -std=c++17 -Iinclude
+LDFLAGS =
 
-all: libfs_ops.so libprogress.so server_app client_app
+# Определяем операционную систему
+ifeq ($(OS),Windows_NT)
+	EXE_EXT = .exe
+	LDFLAGS += -lws2_32
+else
+	EXE_EXT =
+	LDFLAGS += -lpthread
+endif
 
-libfs_ops.so: src/fs_ops.c
-	$(CC) $(CFLAGS) -shared -o $@ $<
+all: server$(EXE_EXT) client$(EXE_EXT)
 
-libprogress.so: src/progress.c
-	$(CC) $(CFLAGS) -shared -o $@ $<
+server$(EXE_EXT): src/server.cpp src/fs_ops.c src/progress.c -o server$(EXE_EXT) $(LDFLAGS)
+	$(CXX) $(CXXFLAGS) src/server.cpp src/fs_ops.c src/progress.c -o server$(EXE_EXT) $(LDFLAGS)
 
-server_app: src/server.cpp libfs_ops.so
-	$(CXX) $(CXXFLAGS) -o $@ $< -L. -lfs_ops $(LDFLAGS)
-
-client_app: src/client.cpp libfs_ops.so libprogress.so
-	$(CXX) $(CXXFLAGS) -o $@ $< -L. -lfs_ops $(LDFLAGS)
+client$(EXE_EXT): src/client.cpp src/fs_ops.c src/progress.c
+	$(CXX) $(CXXFLAGS) src/client.cpp src/fs_ops.c src/progress.c -o client$(EXE_EXT) $(LDFLAGS)
 
 clean:
-	rm -f *.so server_app client_app *.tmp
+	rm -f server$(EXE_EXT) client$(EXE_EXT) *.o

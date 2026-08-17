@@ -10,6 +10,17 @@
 #include <dlfcn.h>
 #include "fs_ops.h"
 
+#ifdef _win32
+	#include <winsock2.h>
+	#include <w2tcpip.h>
+	#define read(fd, buf, count) recv(fd, buf, count, 0)
+	#define write(fd, buf, count) send(fd, buf, count, 0)
+	#define close(fd) closesocket(fd)
+	typedef int ssize_t
+#else
+	#include <unistd.h>
+#endif
+
 #define DEFAULT_PORT 8080
 #define DEFAULT_CHUNK 4096
 
