@@ -12,6 +12,18 @@
 #include <signal.h>
 #include "fs_ops.h"
 #include "protocol.h"
+
+#ifdef _WIN32
+	#include <winsock2.h>
+	#include <ws2tcpip.h>
+	#define read(fd, buf, count) recv(fd, buf, count, 0)
+	#define write(fd, buf, count) send(fd, buf, count, 0)
+	#define close(fd) closesocket(fd)
+	typedef int ssize_t;
+#else
+	#include <unistd.h>
+#endif
+
 constexpr uint32_t CMD_GET = 1;
 constexpr uint32_t CMD_PUT = 2;
 
