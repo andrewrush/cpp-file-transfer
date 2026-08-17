@@ -27,8 +27,6 @@
 	#include <unistd.h>
 #endif
 
-constexpr uint32_t CMD_GET = 1;
-constexpr uint32_t CMD_PUT = 2;
 
 #define DEFAULT_PORT 8080
 #define DEFAULT_CHUNK 4096
@@ -220,6 +218,14 @@ void handle_client(int client_sock) {
 }
 
 int main(int argc, char* argv[]) {
+	#ifdef _WIN32
+		WSADATA wsaData;
+			if (WSAStartup(MAKEWORD(2,2), &wsaData) != 0) {
+				std::cerr << "WSAStartup failed!\n";
+				return 1;
+			}
+	#endif
+	
     int port = DEFAULT_PORT;
 
     // Ручной парсинг для поддержки ключей из задания
@@ -275,5 +281,10 @@ int main(int argc, char* argv[]) {
 
     close(server_sock);
     std::cout << "\nServer stopped.\n";
+	
+	#ifdef _WIN32
+		WSACleanup();
+	#endif
+	
     return 0;
 }

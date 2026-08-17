@@ -5,7 +5,7 @@ LDFLAGS =
 # Определяем операционную систему
 ifeq ($(OS),Windows_NT)
 	EXE_EXT = .exe
-	LDFLAGS += -lws2_32
+	LDFLAGS += -lws2_32 -static -static-libgcc -static-libstdc++
 else
 	EXE_EXT =
 	LDFLAGS += -lpthread

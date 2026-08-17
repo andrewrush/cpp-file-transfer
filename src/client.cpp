@@ -14,6 +14,7 @@
 #endif
 #include <signal.h>
 #include "fs_ops.h"
+#include "protocol.h"
 
 #ifdef _WIN32
 	#include <winsock2.h>
@@ -26,6 +27,7 @@
 #else
 	#include <unistd.h>
 #endif
+
 
 #define DEFAULT_PORT 8080
 #define DEFAULT_CHUNK 4096
@@ -59,6 +61,13 @@ void parse_host_path(const std::string& input, std::string& ip, std::string& pat
 }
 
 int main(int argc, char* argv[]) {
+	#ifdef _WIN32
+		WSADATA wsaData;
+			if (WSAStartup(MAKEWORD(2,2), &wsaData) != 0) {
+				std::cerr << "WSAStartup failed!\n";
+				return 1;
+			}
+	#endif
     signal(SIGINT, signal_handler);
 
     int port = DEFAULT_PORT;
@@ -169,19 +178,43 @@ int main(int argc, char* argv[]) {
             dlclose(lib_handle);
             return 1;
         }
-
-        snprintf(buffer, sizeof(buffer), "PUT %s %lld %lld\n", remote_path.c_str(), file_size, chunk_size);
-        write(g_client_sock, buffer, strlen(buffer));
+		
+		
+		
+        // snprintf(buffer, sizeof(buffer), "PUT %s %lld %lld\n", remote_path.c_str(), file_size, chunk_size);
+        // write(g_client_sock, buffer, strlen(buffer));
+		
+		//Формируем бинарный заголовок
+		FileTransferHeader header;
+		header.command = to_network_order(CMD_PUT);
+		
+		//Примечание: для файлов >4GB в продакшене нужен uint64_t, но для текста uint32_t достаточно 
+		header.file_size = to_network_order(static_cast<uint32_t>(file_size));
+		header.chunk_size = to_network_order(static_cast<uint32_t>(chunk_size));
+		
+		//2. Отправляем заголовок и путь (с нулевым терминатором, как ждет сервер)
+		write(g_client_sock, (const char*)&header, sizeof(FileTransferHeader));
+		write(g_client_sock, remote_path.c_str(), remote_path.length() + 1);
+		
+		// 3. Читаем ответ сервера
 
         ssize_t n = read(g_client_sock, buffer, sizeof(buffer) - 1);
-        buffer[n] = '\0';
+		
+		if (n > 0) {
+			buffer[n] = '\0';
 
-        if (strncmp(buffer, "READY", 5) != 0) {
-            std::cerr << "Server error: " << buffer;
-            close(g_client_sock);
-            dlclose(lib_handle);
-            return 1;
-        }
+			if (strncmp(buffer, "READY", 5) != 0) {
+				std::cerr << "Server error: " << buffer;
+				close(g_client_sock);
+				dlclose(lib_handle);
+				return 1;
+			}
+		} else {
+			std::cerr << "Server disconnected unexpectedly\n";
+			close(g_client_sock);
+			dlclose(lib_handle);
+			return 1;
+		}
 
         std::vector<char> chunk_buf(chunk_size);
         long long sent = 0;
@@ -206,5 +239,10 @@ int main(int argc, char* argv[]) {
 
     close(g_client_sock);
     dlclose(lib_handle);
+	
+	#ifdef _WIN32
+		WSACleanup();
+	#endif
+	
     return 0;
 }

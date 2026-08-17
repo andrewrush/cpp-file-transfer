@@ -31,4 +31,8 @@ inline uint32_t to_host_order(uint32_t network_value) {
 	return ntohl(network_value);
 }
 
+constexpr uint32_t CMD_GET = 1;
+constexpr uint32_t CMD_PUT = 2;
+
+
 #endif // PROTOCOL_H
