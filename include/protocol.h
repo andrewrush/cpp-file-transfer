@@ -6,7 +6,9 @@
 // Кроссплатформенные заголовки для сетевых функций
 #ifdef _WIN32
 	#include <winsock2.h>
-	#pragma comment(lib, "ws2_32.lib")
+	#ifdef _MSC_VER
+		#pragma comment(lib, "ws2_32.lib")
+	#endif
 #else
 	#include <arpa/inet.h>
 #endif
@@ -20,7 +22,7 @@ struct FileTransferHeader {
 };
 #pragma pack(pop)
 
-# Вспомогательные функции для безопасной сетевой сериализации
+// Вспомогательные функции для безопасной сетевой сериализации
 inline uint32_t to_network_order(uint32_t host_value) {
 	return htonl(host_value);
 }

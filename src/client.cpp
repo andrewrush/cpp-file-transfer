@@ -3,20 +3,26 @@
 #include <vector>
 #include <cstring>
 #include <unistd.h>
-#include <sys/socket.h>
-#include <netinet/in.h>
-#include <arpa/inet.h>
+#ifndef _WIN32
+	#include <sys/socket.h>
+	#include <netinet/in.h>
+	#include <arpa/inet.h>
+	#include <dlfcn.h>
+#endif
+#ifdef _WIN32
+	#define dlclose(x) //В Windows просто игнориуем закрытие несуществующей библиотеки
+#endif
 #include <signal.h>
-#include <dlfcn.h>
 #include "fs_ops.h"
 
-#ifdef _win32
+#ifdef _WIN32
 	#include <winsock2.h>
-	#include <w2tcpip.h>
+	#include <ws2tcpip.h>
 	#define read(fd, buf, count) recv(fd, buf, count, 0)
 	#define write(fd, buf, count) send(fd, buf, count, 0)
 	#define close(fd) closesocket(fd)
-	typedef int ssize_t
+	#define SHUT_RDWR SD_BOTH
+	#define setsockopt(fd, lvl, opt, val, len)  setsockopt(fd, lvl, opt, (const char*)(val), len)
 #else
 	#include <unistd.h>
 #endif
@@ -53,11 +59,7 @@ void parse_host_path(const std::string& input, std::string& ip, std::string& pat
 }
 
 int main(int argc, char* argv[]) {
-    struct sigaction sa;
-    sa.sa_handler = signal_handler;
-    sigemptyset(&sa.sa_mask);
-    sa.sa_flags = 0;
-    sigaction(SIGINT, &sa, nullptr);
+    signal(SIGINT, signal_handler);
 
     int port = DEFAULT_PORT;
     long long chunk_size = DEFAULT_CHUNK;
@@ -82,17 +84,24 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    void* lib_handle = dlopen("./libprogress.so", RTLD_LAZY);
-    if (!lib_handle) {
-        std::cerr << "Cannot load libprogress.so: " << dlerror() << "\n";
-        return 1;
-    }
-    PrintProgressFunc print_progress = (PrintProgressFunc)dlsym(lib_handle, "print_progress");
-    if (!print_progress) {
-        std::cerr << "Cannot find symbol print_progress\n";
-        dlclose(lib_handle);
-        return 1;
-    }
+	#ifndef _WIN32
+		void* lib_handle = dlopen("./libprogress.so", RTLD_LAZY);
+		if (!lib_handle) {
+			std::cerr << "Cannot load libprogress.so: " << dlerror() << "\n";
+			return 1;
+		}
+		PrintProgressFunc print_progress = (PrintProgressFunc)dlsym(lib_handle, "print_progress");
+		if (!print_progress) {
+			std::cerr << "Cannot find symbol print_progress\n";
+			dlclose(lib_handle);
+			return 1;
+		}
+	#else
+		//Заглушка для Windows: прогресс-бар из .so не загружем
+		void* lib_handle = nullptr;
+		(void)lib_handle; // Явно говорим компилятору: "Я знаю, что она не используется, но не ругайся"
+		auto print_progress = [](long long, long long){};
+	#endif
 
     std::string src_ip, src_path, dst_ip, dst_path;
     parse_host_path(src_arg, src_ip, src_path);

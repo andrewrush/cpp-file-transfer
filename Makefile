@@ -13,7 +13,7 @@ endif
 
 all: server$(EXE_EXT) client$(EXE_EXT)
 
-server$(EXE_EXT): src/server.cpp src/fs_ops.c src/progress.c -o server$(EXE_EXT) $(LDFLAGS)
+server$(EXE_EXT): src/server.cpp src/fs_ops.c src/progress.c
 	$(CXX) $(CXXFLAGS) src/server.cpp src/fs_ops.c src/progress.c -o server$(EXE_EXT) $(LDFLAGS)
 
 client$(EXE_EXT): src/client.cpp src/fs_ops.c src/progress.c

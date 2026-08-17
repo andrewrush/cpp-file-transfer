@@ -6,9 +6,11 @@
 #include <string>
 #include <cstring>
 #include <unistd.h>
-#include <sys/socket.h>
-#include <netinet/in.h>
-#include <arpa/inet.h>
+#ifndef _WIN32
+	#include <sys/socket.h>
+	#include <netinet/in.h>
+	#include <arpa/inet.h>
+#endif
 #include <signal.h>
 #include "fs_ops.h"
 #include "protocol.h"
@@ -19,7 +21,8 @@
 	#define read(fd, buf, count) recv(fd, buf, count, 0)
 	#define write(fd, buf, count) send(fd, buf, count, 0)
 	#define close(fd) closesocket(fd)
-	typedef int ssize_t;
+	#define SHUT_RDWR SD_BOTH
+	#define setsockopt(fd, lvl, opt, val, len)  setsockopt(fd, lvl, opt, (const char*)(val), len)
 #else
 	#include <unistd.h>
 #endif
@@ -78,7 +81,7 @@ void handle_client(int client_sock) {
 	
 	FileTransferHeader header;
 	// читаем ровно размер нашей структуры, ни байтом больше
-	ssize_t n = read(client_sock, &header, sizeof(FileTransferHeader));
+	ssize_t n = read(client_sock, (char*)&header, sizeof(FileTransferHeader));
 	
 	if (n != sizeof(FileTransferHeader)) {
 		
@@ -131,10 +134,10 @@ void handle_client(int client_sock) {
             snprintf(resp, sizeof(resp), "SIZE %lld\n", size);
             write(client_sock, resp, strlen(resp));
 
-            std::vector<char> chunk_buf(chunk_size);
+            std::vector<char> chunk_buf(c_size);
             long long sent = 0;
             while (sent < size && !g_stop) {
-                ssize_t bytes = fs_read_chunk(filepath, chunk_buf.data(), chunk_size, sent);
+                ssize_t bytes = fs_read_chunk(filepath, chunk_buf.data(), c_size, sent);
                 if (bytes <= 0) break;
                 if (write(client_sock, chunk_buf.data(), bytes) != bytes) break;
                 sent += bytes;
@@ -231,11 +234,7 @@ int main(int argc, char* argv[]) {
         }
     }
 
-    struct sigaction sa;
-    sa.sa_handler = signal_handler;
-    sigemptyset(&sa.sa_mask);
-    sa.sa_flags = 0;
-    sigaction(SIGINT, &sa, nullptr);
+    signal(SIGINT, signal_handler);
 
     int server_sock = socket(AF_INET, SOCK_STREAM, 0);
     int optval = 1;

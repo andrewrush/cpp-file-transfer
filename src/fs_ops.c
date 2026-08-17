@@ -4,6 +4,31 @@
 #include <unistd.h>
 #include <stdio.h>
 
+#ifdef _WIN32
+	#include <io.h>
+	#include <fcntl.h>
+	
+	#ifndef pread
+		static inline ssize_t pread(int fd, void* buf, size_t count, off_t offset) {
+			off_t cur = _lseek(fd, 0, SEEK_CUR);
+			_lseek(fd, offset, SEEK_SET);
+			ssize_t res = _read(fd, buf, count);
+			_lseek(fd, cur, SEEK_SET);
+			return res;
+		}
+	#endif
+	
+	#ifndef pwrite
+		static inline ssize_t pwrite(int fd, const void* buf, size_t count, off_t offset) {
+			off_t cur = _lseek(fd, 0, SEEK_CUR);
+			_lseek(fd, offset, SEEK_SET);
+			ssize_t res = _write(fd, buf, count);
+			_lseek(fd, cur, SEEK_SET);
+			return res;
+		}
+	#endif
+#endif
+
 long long fs_get_file_size(const char* path) {
     struct stat st;
     if (stat(path, &st) == 0) return st.st_size;
