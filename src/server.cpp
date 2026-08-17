@@ -12,6 +12,8 @@
 #include <signal.h>
 #include "fs_ops.h"
 #include "protocol.h"
+constexpr uint32_t CMD_GET = 1;
+constexpr uint32_t CMD_PUT = 2;
 
 #define DEFAULT_PORT 8080
 #define DEFAULT_CHUNK 4096
@@ -64,7 +66,7 @@ void handle_client(int client_sock) {
 	
 	FileTransferHeader header;
 	// читаем ровно размер нашей структуры, ни байтом больше
-	ssize_t n = read(clint_sock, &header, sizeof(FileTransferHeader));
+	ssize_t n = read(client_sock, &header, sizeof(FileTransferHeader));
 	
 	if (n != sizeof(FileTransferHeader)) {
 		
@@ -85,7 +87,7 @@ void handle_client(int client_sock) {
 		const char* err_msg = "ERROR Invalid size parameters\n";
 		write(client_sock, err_msg, strlen(err_msg));
 		unregister_socket(client_sock);
-		close(client_sock));
+		close(client_sock);
 		return;
 	}
 	
@@ -98,15 +100,16 @@ void handle_client(int client_sock) {
 		return;
 	}
 	
-	if (file_size < 0 || chunk_size <= 0 || chunk_size > (1024*1024)) {
-		const char* err_msg = "ERROR Invalid size parameters\n";
-		write(client_sock, err_msg, strlen(err_msg));
-		unregister_socket(client_sock);
-		close(client_sock);
-		return;
-	}
+	// if (file_size < 0 || chunk_size <= 0 || chunk_size > (1024*1024)) {
+		// const char* err_msg = "ERROR Invalid size parameters\n";
+		// write(client_sock, err_msg, strlen(err_msg));
+		// unregister_socket(client_sock);
+		// close(client_sock);
+		// return;
+	// }
 
-    if (strcmp(command, "GET") == 0) {
+    // if (strcmp(command, "GET") == 0) {
+	if (cmd == CMD_GET) {	
         long long size = fs_get_file_size(filepath);
         if (size < 0) {
             const char* err = "ERROR File not found\n";
@@ -125,17 +128,54 @@ void handle_client(int client_sock) {
                 sent += bytes;
             }
         }
-    } else if (strcmp(command, "PUT") == 0 && parsed >= 3) {
-        const char* ready = "READY\n";
+     } 
+	//else if (strcmp(command, "PUT") == 0 && parsed >= 3) {
+	else if (cmd == CMD_PUT) {
+	
+	
+        // const char* ready = "READY\n";
+        // write(client_sock, ready, strlen(ready));
+
+        // std::string tmp_path = std::string(filepath) + ".tmp";
+        // std::vector<char> chunk_buf(chunk_size);
+        // long long received = 0;
+        // bool success = true;
+
+        // while (received < file_size && !g_stop) {
+            // size_t to_read = (file_size - received < chunk_size) ? (file_size - received) : chunk_size;
+            // ssize_t bytes = read(client_sock, chunk_buf.data(), to_read);
+            // if (bytes <= 0) { success = false; break; }
+            
+            // if (fs_write_chunk(tmp_path.c_str(), chunk_buf.data(), bytes, received) != bytes) {
+                // success = false; break;
+            // }
+            // received += bytes;
+        // }
+
+        // if (success && received == file_size) {
+            // fs_finalize_file(tmp_path.c_str(), filepath);
+            // const char* done = "DONE\n";
+            // write(client_sock, done, strlen(done));
+        // } else {
+            // fs_remove_file(tmp_path.c_str());
+            // const char* err = "ERROR Transfer failed\n";
+            // write(client_sock, err, strlen(err));
+        // }
+    // } else {
+        // const char* err = "ERROR Unknown command\n";
+        // write(client_sock, err, strlen(err));
+    // }
+	
+	    const char* ready = "READY\n";
         write(client_sock, ready, strlen(ready));
 
         std::string tmp_path = std::string(filepath) + ".tmp";
-        std::vector<char> chunk_buf(chunk_size);
+        std::vector<char> chunk_buf(c_size);
         long long received = 0;
         bool success = true;
 
-        while (received < file_size && !g_stop) {
-            size_t to_read = (file_size - received < chunk_size) ? (file_size - received) : chunk_size;
+        while (received < f_size && !g_stop) {
+            size_t to_read = (f_size - received < c_size) ? (f_size - received) : c_size;
             ssize_t bytes = read(client_sock, chunk_buf.data(), to_read);
             if (bytes <= 0) { success = false; break; }
             
@@ -145,7 +185,7 @@ void handle_client(int client_sock) {
             received += bytes;
         }
 
-        if (success && received == file_size) {
+        if (success && received == f_size) {
             fs_finalize_file(tmp_path.c_str(), filepath);
             const char* done = "DONE\n";
             write(client_sock, done, strlen(done));
@@ -158,7 +198,8 @@ void handle_client(int client_sock) {
         const char* err = "ERROR Unknown command\n";
         write(client_sock, err, strlen(err));
     }
-
+	
+	
     unregister_socket(client_sock);
     close(client_sock);
 }
