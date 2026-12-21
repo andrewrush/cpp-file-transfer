@@ -2,6 +2,7 @@
 #include <string>
 #include <vector>
 #include <cstring>
+#include <cctype>
 #include <unistd.h>
 #ifndef _WIN32
 	#include <sys/socket.h>
@@ -49,15 +50,24 @@ void signal_handler(int sig) {
 
 typedef void (*PrintProgressFunc)(long long, long long);
 
+// "C:\file" — это путь с буквой диска, а не "хост C"
+static bool looks_like_host(const std::string& s) {
+    if (s.size() == 1 && isalpha((unsigned char)s[0])) return false;
+    return !s.empty();
+}
+
 void parse_host_path(const std::string& input, std::string& ip, std::string& path) {
     size_t pos = input.find(':');
     if (pos != std::string::npos) {
-        ip = input.substr(0, pos);
-        path = input.substr(pos + 1);
-    } else {
-        ip = "";
-        path = input;
+        std::string candidate = input.substr(0, pos);
+        if (looks_like_host(candidate)) {
+            ip = candidate;
+            path = input.substr(pos + 1);
+            return;
+        }
     }
+    ip = "";
+    path = input;
 }
 
 int main(int argc, char* argv[]) {
@@ -135,11 +145,26 @@ int main(int argc, char* argv[]) {
 
     char buffer[1024];
     if (is_get_mode) {
-        snprintf(buffer, sizeof(buffer), "GET %s %lld\n", remote_path.c_str(), chunk_size);
-        write(g_client_sock, buffer, strlen(buffer));
+        // Бинарный заголовок для GET: размер файла заранее неизвестен,
+        // поэтому file_size = 0, а сервер сам пришлёт его в ответе SIZE.
+        FileTransferHeader header;
+        header.command = to_network_order(CMD_GET);
+        header.file_size = to_network_order(0u);
+        header.chunk_size = to_network_order(static_cast<uint32_t>(chunk_size));
 
-        ssize_t n = read(g_client_sock, buffer, sizeof(buffer) - 1);
-        buffer[n] = '\0';
+        write(g_client_sock, (const char*)&header, sizeof(FileTransferHeader));
+        write(g_client_sock, remote_path.c_str(), remote_path.length() + 1);
+
+        // Читаем строку ответа по байту до '\n', чтобы не захватить
+        // первые байты бинарных данных, если они пришли тем же сегментом.
+        size_t line_len = 0;
+        while (line_len < sizeof(buffer) - 1) {
+            ssize_t r = read(g_client_sock, buffer + line_len, 1);
+            if (r <= 0) break;
+            if (buffer[line_len] == '\n') break;
+            ++line_len;
+        }
+        buffer[line_len] = '\0';
 
         long long file_size = 0;
         if (sscanf(buffer, "SIZE %lld", &file_size) != 1) {
@@ -150,6 +175,7 @@ int main(int argc, char* argv[]) {
         }
 
         g_tmp_file = local_path + ".tmp";
+        fs_remove_file(g_tmp_file.c_str()); // убрать хвост от прерванной передачи
         std::vector<char> chunk_buf(chunk_size);
         long long received = 0;
 
@@ -228,6 +254,7 @@ int main(int argc, char* argv[]) {
         }
 
         n = read(g_client_sock, buffer, sizeof(buffer) - 1);
+        if (n < 0) n = 0;
         buffer[n] = '\0';
 
         if (strncmp(buffer, "DONE", 4) == 0) {

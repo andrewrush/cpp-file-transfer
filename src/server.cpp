@@ -95,8 +95,9 @@ void handle_client(int client_sock) {
 	uint32_t f_size = to_host_order(header.file_size);
 	uint32_t c_size = to_host_order(header.chunk_size);
 	
-	// Наша защита от DDoS, теперь применяемая к бинарным данным
-	if (f_size == 0 || c_size == 0 || c_size > (1024*1024)) {
+	// Наша защита от DDoS: размер чанка проверяем всегда,
+	// а размер файла — только для PUT (в GET он ещё неизвестен и равен 0)
+	if (c_size == 0 || c_size > (1024*1024)) {
 		const char* err_msg = "ERROR Invalid size parameters\n";
 		write(client_sock, err_msg, strlen(err_msg));
 		unregister_socket(client_sock);
@@ -104,10 +105,21 @@ void handle_client(int client_sock) {
 		return;
 	}
 	
-	// Чтение пути к файлу (оставляем как строку с нулевым терминатором для простоты)
+	// Чтение пути к файлу: строка с нулевым терминатором может прийти частями
 	char filepath[512] = {0};
-	n = read(client_sock, filepath, sizeof(filepath) - 1);
-	if (n <= 0) {
+	size_t path_len = 0;
+	while (path_len < sizeof(filepath) - 1) {
+		ssize_t got = read(client_sock, filepath + path_len, sizeof(filepath) - 1 - path_len);
+		if (got <= 0) break;
+		size_t prev = path_len;
+		path_len += (size_t)got;
+		bool terminated = false;
+		for (size_t i = prev; i < path_len; ++i) {
+			if (filepath[i] == '\0') { terminated = true; break; }
+		}
+		if (terminated) break;
+	}
+	if (path_len == 0) {
 		unregister_socket(client_sock);
 		close(client_sock);
 		return;
@@ -144,7 +156,13 @@ void handle_client(int client_sock) {
      } 
 	//else if (strcmp(command, "PUT") == 0 && parsed >= 3) {
 	else if (cmd == CMD_PUT) {
-	
+		if (f_size == 0) {
+			const char* err_msg = "ERROR Invalid size parameters\n";
+			write(client_sock, err_msg, strlen(err_msg));
+			unregister_socket(client_sock);
+			close(client_sock);
+			return;
+		}
 	
         // const char* ready = "READY\n";
         // write(client_sock, ready, strlen(ready));
@@ -183,6 +201,7 @@ void handle_client(int client_sock) {
         write(client_sock, ready, strlen(ready));
 
         std::string tmp_path = std::string(filepath) + ".tmp";
+        fs_remove_file(tmp_path.c_str()); // убрать хвост от прерванной передачи
         std::vector<char> chunk_buf(c_size);
         long long received = 0;
         bool success = true;

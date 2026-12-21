@@ -4,6 +4,13 @@
 #include <unistd.h>
 #include <stdio.h>
 
+// На Windows fopen/open по умолчанию текстовые: байт 0x1A (Ctrl-Z)
+// обрывает чтение как EOF, а CRLF преобразуется. Для бинарных файлов
+// обязательно открывать с O_BINARY (на POSIX его нет — считаем нулём).
+#ifndef O_BINARY
+	#define O_BINARY 0
+#endif
+
 #ifdef _WIN32
 	#include <io.h>
 	#include <fcntl.h>
@@ -36,7 +43,7 @@ long long fs_get_file_size(const char* path) {
 }
 
 ssize_t fs_read_chunk(const char* path, void* buffer, size_t size, off_t offset) {
-    int fd = open(path, O_RDONLY);
+    int fd = open(path, O_RDONLY | O_BINARY);
     if (fd < 0) return -1;
     ssize_t bytes = pread(fd, buffer, size, offset);
     close(fd);
@@ -44,7 +51,7 @@ ssize_t fs_read_chunk(const char* path, void* buffer, size_t size, off_t offset)
 }
 
 ssize_t fs_write_chunk(const char* path, const void* buffer, size_t size, off_t offset) {
-    int fd = open(path, O_WRONLY | O_CREAT, 0644);
+    int fd = open(path, O_WRONLY | O_CREAT | O_BINARY, 0644);
     if (fd < 0) return -1;
     ssize_t bytes = pwrite(fd, buffer, size, offset);
     close(fd);
