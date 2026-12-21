@@ -14,6 +14,7 @@
 #ifdef _WIN32
 	#include <io.h>
 	#include <fcntl.h>
+	#include <windows.h>
 	
 	#ifndef pread
 		static inline ssize_t pread(int fd, void* buf, size_t count, off_t offset) {
@@ -59,7 +60,12 @@ ssize_t fs_write_chunk(const char* path, const void* buffer, size_t size, off_t 
 }
 
 int fs_finalize_file(const char* tmp_path, const char* final_path) {
+#ifdef _WIN32
+    // В отличие от POSIX, rename() в Windows не перезаписывает существующий файл
+    return MoveFileExA(tmp_path, final_path, MOVEFILE_REPLACE_EXISTING) ? 0 : -1;
+#else
     return rename(tmp_path, final_path);
+#endif
 }
 
 int fs_remove_file(const char* path) {

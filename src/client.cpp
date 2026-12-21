@@ -189,8 +189,7 @@ int main(int argc, char* argv[]) {
             print_progress(received, file_size);
         }
 
-        if (received == file_size) {
-            fs_finalize_file(g_tmp_file.c_str(), local_path.c_str());
+        if (received == file_size && fs_finalize_file(g_tmp_file.c_str(), local_path.c_str()) == 0) {
             std::cout << "\nFile successfully received.\n";
         } else {
             fs_remove_file(g_tmp_file.c_str());

@@ -217,8 +217,7 @@ void handle_client(int client_sock) {
             received += bytes;
         }
 
-        if (success && received == f_size) {
-            fs_finalize_file(tmp_path.c_str(), filepath);
+        if (success && received == f_size && fs_finalize_file(tmp_path.c_str(), filepath) == 0) {
             const char* done = "DONE\n";
             write(client_sock, done, strlen(done));
         } else {
