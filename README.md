@@ -16,14 +16,22 @@
   активные сокеты и завершается (в том числе в Windows, где `accept` не прерывается сигналом).
 - Linux/Termux: `libfs_ops.so` — раннее связывание, `libprogress.so` — позднее (`dlopen`).
 - Windows (MinGW-w64): статическая линковка (`-static -static-libgcc -static-libstdc++`),
-  прогресс — заглушка, файлы открываются в бинарном режиме (`O_BINARY`).
+  файлы открываются в бинарном режиме (`O_BINARY`).
+- Прогресс-бар: на Linux — `src/progress.c` в составе `libprogress.so`; на Windows — своя
+  реализация `src/progress_win.c` прямо в exe: полоса `█░`, процент, переданный объём и скорость
+  (`\r` перерисовывает строку на месте; вывод идёт через `WriteConsoleW`, а при перенаправлении
+  в файл/канал — ASCII-полоса `#-`).
 
 ## Скриншоты
 
-Реальная сессия на Windows 10 (PowerShell, сборка MinGW-w64): загрузка файла на сервер (PUT),
-скачивание обратно (GET), ответ на запрос несуществующего файла и сверка MD5.
+Реальная сессия на Windows 10 (PowerShell, сборка MinGW-w64): загрузка файла 32 МиБ на сервер
+(PUT), скачивание обратно (GET), ответ на запрос несуществующего файла и сверка MD5.
 
 ![Клиент: PUT, GET, ошибка и проверка MD5](docs/screenshot-client.png)
+
+Прогресс-бар во время передачи (тот же PUT, кадр снят в процессе, чанки 2048 байт):
+
+![Клиент: прогресс-бар во время передачи](docs/screenshot-progress.png)
 
 ![Сервер: запуск и остановка по Ctrl+C](docs/screenshot-server.png)
 
@@ -104,13 +112,16 @@ mingw32-make        # соберёт server.exe и client.exe (статичес�
 | GET несуществующего файла | `Server error: ERROR File not found`, код возврата 1 |
 | Абсолютные Windows-пути (`C:\...`) | работают |
 | Ctrl+C на сервере (Windows) | сокет-приёмник закрывается в обработчике, `accept` возвращает ошибку, `Server stopped.`, код возврата 0 |
+| Прогресс-бар (Windows) | полоса `█░`, процент, объём (`MiB`) и скорость (`MiB/s`), строка обновляется на месте; при перенаправлении вывода — ASCII-полоса `#-` |
+| PUT 32 МиБ, чанк 2048 (Windows) | `100%  32.00 MiB / 32.00 MiB`, ~7,3 МиБ/с, `File successfully sent.`, MD5 совпал (см. скриншоты) |
 
 ## Ограничения
 
 - `file_size` — `uint32_t`, то есть файлы до 4 ГиБ; для больших нужен `uint64_t`.
 - Нет аутентификации и шифрования — только для доверенной локальной сети.
 - Сервер пишет по присланному клиентом пути без песочницы: не выставлять в интернет.
-- Прогресс-бар на Windows не выводится (заглушка вместо `libprogress.so`).
+- Прогресс на Windows и Linux выглядит по-разному: на Linux `libprogress.so` печатает строку
+  `Progress: N% [transferred/total bytes]`, на Windows — полосу, объём и скорость.
 - `fs_read_chunk`/`fs_write_chunk` открывают файл на каждый чанк — просто, но не быстро.
 
 ## Структура
@@ -124,7 +135,8 @@ mingw32-make        # соберёт server.exe и client.exe (статичес�
 │   └── protocol.h        # FileTransferHeader, CMD_GET/CMD_PUT, htonl/ntohl
 ├── src/
 │   ├── fs_ops.c          # open/pread/pwrite/rename + O_BINARY и MoveFileExA для Windows
-│   ├── progress.c        # print_progress
+│   ├── progress.c        # print_progress (Linux, libprogress.so)
+│   ├── progress_win.c    # print_progress для Windows: полоса, процент, объём, скорость
 │   ├── server.cpp        # сервер: приём соединений, GET/PUT
 │   └── client.cpp        # клиент: разбор аргументов, GET/PUT, SIGINT
 └── test_input.txt / test_output.txt

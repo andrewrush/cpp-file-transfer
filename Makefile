@@ -9,7 +9,7 @@ ifeq ($(OS),Windows_NT)
 	# Windows: статическая линковка, Winsock подключаем напрямую
 	PLATFORM_LDFLAGS = -lws2_32 -static -static-libgcc -static-libstdc++
 	FS_SRC = src/fs_ops.c
-	PROGRESS_SRC = src/progress.c
+	PROGRESS_SRC = src/progress_win.c
 	FS_LINK =
 	LIBS_TARGETS =
 else

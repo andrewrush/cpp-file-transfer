@@ -16,6 +16,7 @@
 #include <signal.h>
 #include "fs_ops.h"
 #include "protocol.h"
+#include "progress.h"
 
 #ifdef _WIN32
 	#include <winsock2.h>
@@ -116,10 +117,12 @@ int main(int argc, char* argv[]) {
 			return 1;
 		}
 	#else
-		//Заглушка для Windows: прогресс-бар из .so не загружем
+		// Windows: libprogress.so не нужна — прогресс-бар встроен в exe (src/progress_win.c)
 		void* lib_handle = nullptr;
-		(void)lib_handle; // Явно говорим компилятору: "Я знаю, что она не используется, но не ругайся"
-		auto print_progress = [](long long, long long){};
+		(void)lib_handle;
+		PrintProgressFunc print_progress = [](long long transferred, long long total) {
+			::print_progress(transferred, total);
+		};
 	#endif
 
     std::string src_ip, src_path, dst_ip, dst_path;
