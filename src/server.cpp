@@ -34,10 +34,16 @@
 volatile sig_atomic_t g_stop = 0;
 std::mutex g_sock_mutex;
 std::set<int> g_active_sockets;
+int g_listen_sock = -1; // слушающий сокет: закрывается в обработчике SIGINT, чтобы разбудить accept()
 
 void signal_handler(int sig) {
     g_stop = 1;
     std::lock_guard<std::mutex> lock(g_sock_mutex);
+    if (g_listen_sock >= 0) {
+        shutdown(g_listen_sock, SHUT_RDWR);
+        close(g_listen_sock);
+        g_listen_sock = -1;
+    }
     for (int s : g_active_sockets) {
         shutdown(s, SHUT_RDWR);
         close(s);
@@ -279,7 +285,16 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    std::cout << "Server listening on port " << port << "\n";
+    g_listen_sock = server_sock;
+    // обработчик SIGINT мог сработать до этого места — тогда сокет уже закрыт
+    if (g_stop) {
+        g_listen_sock = -1;
+        close(server_sock);
+    }
+
+    if (!g_stop) {
+        std::cout << "Server listening on port " << port << "\n";
+    }
 
     std::vector<std::thread> threads;
 
@@ -297,7 +312,13 @@ int main(int argc, char* argv[]) {
         threads.back().detach();
     }
 
-    close(server_sock);
+    {
+        std::lock_guard<std::mutex> lock(g_sock_mutex);
+        if (g_listen_sock >= 0) {
+            close(g_listen_sock);
+            g_listen_sock = -1;
+        }
+    }
     std::cout << "\nServer stopped.\n";
 	
 	#ifdef _WIN32
